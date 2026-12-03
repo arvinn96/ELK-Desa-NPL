@@ -1,0 +1,14 @@
+{
+  "name": "elk-desa-command-centre",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "ELK-DESA Business Command Centre: NPL dashboard behind an authenticated access portal",
+  "scripts": {
+    "start": "bun index.ts",
+    "dev": "bun --watch index.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "1.3.0"
+  }
+}
