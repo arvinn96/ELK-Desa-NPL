@@ -783,10 +783,11 @@ function csvCell(v: unknown): string {
 }
 
 // ---------------------------------------------------------------- router
-Bun.serve({
+// Listen dual-stack ("::") so Railway's IPv6 healthcheck and proxy can reach us;
+// fall back to IPv4 where the host has no IPv6 (e.g. some local machines).
+const serveOptions = {
   port: PORT,
-  hostname: Bun.env.HOST || "0.0.0.0",
-  async fetch(req, server) {
+  async fetch(req: Request, server: any): Promise<Response> {
     const url = new URL(req.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
     const ip = clientIp(req, server);
@@ -848,5 +849,11 @@ Bun.serve({
       return html(page("Error", `<main style="padding:60px 16px;text-align:center"><h2>Something went wrong</h2><p style="color:var(--ink-3)">The error has been logged. Please try again.</p><a class="btn" href="/" style="text-decoration:none">Back</a></main>`), 500);
     }
   },
-});
+};
+try {
+  Bun.serve({ ...serveOptions, hostname: Bun.env.HOST || "::" });
+} catch (e: any) {
+  if (Bun.env.HOST || e?.code !== "EAFNOSUPPORT") throw e;
+  Bun.serve({ ...serveOptions, hostname: "0.0.0.0" });
+}
 console.log(`ELK-DESA portal listening on :${PORT}`);
