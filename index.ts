@@ -90,17 +90,24 @@ await db`CREATE TABLE IF NOT EXISTS app_dashboard_versions (
   }
 }
 
-// Seed: publish the bundled dashboard.html as v1 if nothing has been published yet.
+// Publish the dashboard.html committed in the repository whenever it changes.
+// A file already in the version history (same SHA-256) is never re-published, so a
+// rollback done in the admin console survives restarts and redeploys.
 {
-  const [{ n }] = await db`SELECT count(*)::int AS n FROM app_dashboard_versions`;
   const seed = Bun.file(import.meta.dir + "/dashboard.html");
-  if (n === 0 && (await seed.exists())) {
+  if (await seed.exists()) {
     const content = await seed.text();
     const hash = new Bun.CryptoHasher("sha256").update(content).digest("hex");
-    await db`INSERT INTO app_dashboard_versions (content, file_name, bytes, sha256, note, published_by, is_live)
-             VALUES (${content}, 'dashboard.html', ${Buffer.byteLength(content)}, ${hash}, 'Initial version (bundled with deployment)', 'system', TRUE)`;
-    await audit("system", "DASHBOARD_PUBLISHED", "dashboard.html", null, `sha256 ${hash.slice(0, 16)}…; seeded from repository`);
-    console.log("Seeded dashboard v1 from dashboard.html");
+    const [known] = await db`SELECT id FROM app_dashboard_versions WHERE sha256 = ${hash} LIMIT 1`;
+    if (!known) {
+      await db.begin(async (tx) => {
+        await tx`UPDATE app_dashboard_versions SET is_live = FALSE WHERE is_live`;
+        await tx`INSERT INTO app_dashboard_versions (content, file_name, bytes, sha256, note, published_by, is_live)
+                 VALUES (${content}, 'dashboard.html', ${Buffer.byteLength(content)}, ${hash}, 'Deployed from GitHub repository', 'system', TRUE)`;
+      });
+      await audit("system", "DASHBOARD_PUBLISHED", "dashboard.html", null, `sha256 ${hash.slice(0, 16)}…; deployed from repository`);
+      console.log(`Published dashboard.html from repository (sha256 ${hash.slice(0, 12)})`);
+    }
   }
 }
 
@@ -157,7 +164,7 @@ const SEC_HEADERS: Record<string, string> = {
   "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
   "Cache-Control": "no-store",
   "Content-Security-Policy":
-    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
 };
 function html(body: string, status = 200, extra: Record<string, string> = {}): Response {
   return new Response(body, { status, headers: { "Content-Type": "text/html; charset=utf-8", ...SEC_HEADERS, ...extra } });
@@ -580,7 +587,9 @@ async function liveDashboard(): Promise<{ id: number; html: string } | null> {
 const MAX_DASH_BYTES = 15 * 1024 * 1024;
 
 // ---------------------------------------------------------------- dashboard injection
-const DASH_INJECT_CSS = `<style>${BASE_CSS.split("\n").filter((l) => /usermenu|^\.topbar nav a/.test(l)).join("\n")}</style>`;
+// Inherit the host top bar's text colour so the menu reads on both dark and light top bars.
+const DASH_INJECT_CSS = `<style>${BASE_CSS.split("\n").filter((l) => /usermenu|^\.topbar nav a/.test(l)).join("\n")}
+.topbar .usermenu>button{color:inherit}.topbar .usermenu .um-name{font-weight:600}</style>`;
 function dashboardFor(u: User, DASHBOARD_HTML: string): string {
   const tpl = (x: string) => esc(x).replace(/`/g, "&#96;").replace(/\$/g, "&#36;");
   let out = DASHBOARD_HTML.replace(/<span class="avatar">[^<]*<\/span>/, userMenu(u))

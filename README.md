@@ -48,7 +48,7 @@ After the first administrator has signed in, you can remove `ADMIN_PASSWORD`. It
 2. Sign in as an admin, go to **User access → Dashboard content**, upload the file and add a version note.
 3. All users see the new version straight away. To roll back, click **Restore** on an earlier version.
 
-You can also commit a new `dashboard.html` here. It is used only to seed an empty database, so for later updates use the upload in the admin console.
+You can also commit a new `dashboard.html` to this repository. On deploy it is published automatically as a new version, provided that exact file (same SHA-256) is not already in the version history. That rule means a rollback done in the admin console is not undone by a later redeploy.
 
 ## Local development
 
