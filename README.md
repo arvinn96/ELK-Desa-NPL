@@ -38,6 +38,7 @@ The NPL projection dashboard, served only to signed-in users. Administrators man
 | `ADMIN_USERNAME` | first run | Creates the first administrator, only if no admin exists yet |
 | `ADMIN_PASSWORD` | first run | That administrator's temporary password (must be changed at first sign-in) |
 | `ADMIN_FULL_NAME` | no | Display name for the first administrator |
+| `ADMIN_RESET_PASSWORD` | no | Break-glass: resets `ADMIN_USERNAME` to this temporary password once (audit-logged, change forced at next sign-in). Remove after use. |
 | `PORT` | no | Railway sets this automatically |
 
 After the first administrator has signed in, you can remove `ADMIN_PASSWORD`. It is ignored once an admin exists.

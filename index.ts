@@ -111,6 +111,31 @@ await db`CREATE TABLE IF NOT EXISTS app_dashboard_versions (
   }
 }
 
+// Break-glass: ADMIN_RESET_PASSWORD resets ADMIN_USERNAME's password (forced change at next
+// sign-in). Each distinct value is applied once only, so restarts never undo the user's own
+// password. Remove the variable after use.
+{
+  await db`CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`;
+  const u = (Bun.env.ADMIN_USERNAME || "").trim().toLowerCase();
+  const p = Bun.env.ADMIN_RESET_PASSWORD || "";
+  if (u && p) {
+    const marker = new Bun.CryptoHasher("sha256").update(`${u}:${p}`).digest("hex");
+    const [done] = await db`SELECT 1 FROM app_settings WHERE key = 'admin_reset_applied' AND value = ${marker}`;
+    if (!done) {
+      const hash = await Bun.password.hash(p, { algorithm: "argon2id" });
+      const res = await db`UPDATE app_users SET password_hash = ${hash}, must_change = TRUE, active = TRUE, role = 'admin',
+                           failed_attempts = 0, locked_until = NULL WHERE username = ${u} RETURNING id`;
+      if (res.length) {
+        await db`DELETE FROM app_sessions WHERE user_id = ${res[0].id}`;
+        await db`INSERT INTO app_settings (key, value) VALUES ('admin_reset_applied', ${marker})
+                 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`;
+        await audit("system", "PASSWORD_RESET", u, null, "Break-glass reset from ADMIN_RESET_PASSWORD; sessions revoked; change required at next sign-in");
+        console.log(`Break-glass password reset applied for ${u}`);
+      }
+    }
+  }
+}
+
 const DUMMY_HASH = await Bun.password.hash("dummy-password-for-timing", { algorithm: "argon2id" });
 
 // ---------------------------------------------------------------- helpers
